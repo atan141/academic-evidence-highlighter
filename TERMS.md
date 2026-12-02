@@ -1,6 +1,6 @@
 # Terms of Use for Agate: Academic Evidence Highlighter
 
-Effective date: October 23, 2026
+Effective date: December 1, 2026
 
 These Terms of Use describe acceptable use of Agate: Academic Evidence Highlighter.
 

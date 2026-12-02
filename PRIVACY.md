@@ -1,6 +1,6 @@
 # Privacy Policy for Agate: Academic Evidence Highlighter
 
-Effective date: October 25, 2026
+Effective date: December 1, 2026
 
 Agate: Academic Evidence Highlighter is a Chrome extension that helps users find candidate evidence in scholarly search results, article pages, and PDFs. This policy explains what information the extension uses and how it handles that information.
 
@@ -40,7 +40,7 @@ Specifically, the extension uses page/PDF text to:
 
 ## Language
 
-The side panel interface is available in English, Simplified Chinese, Japanese, and Spanish. Chrome selects the interface language from the browser's language setting; other languages fall back to English. Question matching automatically combines space-separated words with locally segmented Chinese, Japanese, or Korean terms when those scripts appear in the question or page. The browser's built-in segmenter is used locally; text is not sent to a translation service. A small built-in alias maps bamboo to 竹子 and 竹材. The paper's sentences, the user's research question and concepts, and matched terms are never translated.
+The side panel interface is available in English, Simplified Chinese, Japanese, and Spanish. Chrome selects the interface language from the browser's language setting; other languages fall back to English. Question matching automatically combines space-separated words with locally segmented Chinese, Japanese, or Korean terms when those scripts appear in the question or page. The browser's built-in segmenter is used locally; text is not sent to a translation service. A small built-in alias maps bamboo to 竹子 and 竹材. This is not general-purpose translation: the paper's sentences, the user's research question and concepts, and matched terms are not translated.
 
 ## Storage
 
