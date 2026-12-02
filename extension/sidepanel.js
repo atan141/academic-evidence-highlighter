@@ -39,14 +39,23 @@ const SCHOLARLY_DOMAINS = [
   "plos.org", "connectsci.au", "tandfonline.com", "sagepub.com", "frontiersin.org",
   "mdpi.com", "biorxiv.org", "medrxiv.org", "peerj.com", "cambridge.org",
   "academic.oup.com", "bmj.com", "thelancet.com", "nejm.org", "wiley.com",
-  "nature.com", "springer.com", "sciencedirect.com", "jstor.org", "doi.org",
-  "pubmed.ncbi.nlm.nih.gov", "semanticscholar.org", "arxiv.org"
+  "nature.com", "springer.com", "sciencedirect.com", "jstor.org", "doi.org", "plant-ecology.com",
+  "pubmed.ncbi.nlm.nih.gov", "semanticscholar.org", "arxiv.org",
+  // Regional journal platforms and scholarly indexes (language-neutral checks).
+  "jstage.jst.go.jp", "ci.nii.ac.jp", "cir.nii.ac.jp",
+  "kci.go.kr", "dbpia.co.kr", "kiss.kstudy.com", "earticle.net",
+  "cnki.net", "wanfangdata.com.cn", "cqvip.com", "airitilibrary.com",
+  "scielo.org", "scielo.br", "redalyc.org", "dialnet.unirioja.es",
+  "doaj.org", "cyberleninka.ru", "elibrary.ru", "degruyter.com",
+  "journals.openedition.org", "persee.fr", "hal.science", "revistas.csic.es"
 ];
 const NON_SCHOLARLY_DOMAINS = [
   "facebook.com", "fb.com", "messenger.com", "instagram.com", "threads.net",
   "x.com", "twitter.com", "tiktok.com", "linkedin.com", "reddit.com",
   "whatsapp.com", "youtube.com", "youtu.be", "pinterest.com", "snapchat.com",
-  "discord.com", "twitch.tv"
+  "discord.com", "twitch.tv", "mail.google.com", "gmail.com", "outlook.com",
+  "outlook.live.com", "outlook.office.com", "mail.yahoo.com", "icloud.com",
+  "proton.me", "protonmail.com"
 ];
 
 let currentResults = [];
@@ -63,6 +72,10 @@ let lastActiveUrl = "";
 let lastActiveTabId = null;
 let activePageGeneration = 0;
 let autoScanInFlight = false;
+let activeAutoScanKey = "";
+let queuedAutoScanRequest = null;
+let recentScholarLinkClicks = [];
+const scholarQualifiedPages = new Map();
 let scanInProgress = false;
 let pendingPageSuggestion = "";
 let pendingPageSuggestionAt = 0;
@@ -111,22 +124,90 @@ function localizePanel() {
     const text = chrome.i18n.getMessage(el.dataset.i18nAriaLabel);
     if (text) el.setAttribute("aria-label", text);
   });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    const text = chrome.i18n.getMessage(el.dataset.i18nTitle);
+    if (text) el.title = text;
+  });
   document.title = chrome.i18n.getMessage("ext_name");
   document.documentElement.lang = chrome.i18n.getUILanguage();
+}
+
+function initHelpTooltips() {
+  const controls = [...document.querySelectorAll(".helpControl")];
+  const closeControl = (control) => {
+    const button = control.querySelector(".helpButton");
+    const tooltip = control.querySelector(".helpTooltip");
+    control.dataset.pinned = "false";
+    button?.setAttribute("aria-expanded", "false");
+    if (tooltip) tooltip.hidden = true;
+  };
+  const openControl = (control) => {
+    const button = control.querySelector(".helpButton");
+    const tooltip = control.querySelector(".helpTooltip");
+    if (!button || !tooltip) return;
+    tooltip.hidden = false;
+    const anchor = button.getBoundingClientRect();
+    const width = Math.min(300, Math.max(200, window.innerWidth - 24));
+    tooltip.style.width = `${width}px`;
+    const left = Math.min(Math.max(12, anchor.left), window.innerWidth - width - 12);
+    tooltip.style.left = `${left}px`;
+    const height = tooltip.getBoundingClientRect().height;
+    const below = anchor.bottom + 7;
+    tooltip.style.top = `${below + height <= window.innerHeight - 8 ? below : Math.max(8, anchor.top - height - 7)}px`;
+    button.setAttribute("aria-expanded", "true");
+  };
+
+  controls.forEach((control) => {
+    const button = control.querySelector(".helpButton");
+    button.addEventListener("click", () => {
+      const pinned = control.dataset.pinned === "true";
+      if (pinned) closeControl(control);
+      else {
+        controls.forEach((other) => { if (other !== control) closeControl(other); });
+        control.dataset.pinned = "true";
+        openControl(control);
+      }
+    });
+    control.addEventListener("pointerenter", () => openControl(control));
+    control.addEventListener("pointerleave", () => {
+      if (control.dataset.pinned !== "true" && !control.contains(document.activeElement)) closeControl(control);
+    });
+    button.addEventListener("focus", () => openControl(control));
+    button.addEventListener("blur", () => {
+      if (control.dataset.pinned !== "true") closeControl(control);
+    });
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest?.(".helpControl")) controls.forEach(closeControl);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") controls.forEach(closeControl);
+  });
 }
 
 init();
 
 async function init() {
   localizePanel();
+  initHelpTooltips();
   const [saved, sessionSaved, localSaved] = await Promise.all([
-    chrome.storage.sync.get([...FIELD_KEYS, ...UI_PREF_KEYS, "eehPaused", "scanMode", "showV17Note"]),
+    chrome.storage.sync.get([...FIELD_KEYS, ...UI_PREF_KEYS, "eehPaused", "scanMode", "matchingLanguage", "showV17Note"]),
     chrome.storage.session.get("tabResearchSettings"),
     chrome.storage.local.get("blockedSiteRules")
   ]);
   blockedSiteRules = normalizeStoredBlockedSiteRules(localSaved.blockedSiteRules);
   renderBlockedSiteRules();
   tabResearchSettings = sessionSaved.tabResearchSettings || {};
+  let removedOldLanguagePreference = false;
+  Object.values(tabResearchSettings).forEach((settings) => {
+    if (settings && Object.prototype.hasOwnProperty.call(settings, "matchingLanguage")) {
+      delete settings.matchingLanguage;
+      removedOldLanguagePreference = true;
+    }
+  });
+  if (removedOldLanguagePreference) await chrome.storage.session.set({ tabResearchSettings });
+  if (saved.matchingLanguage !== undefined) await chrome.storage.sync.remove("matchingLanguage");
   Object.entries(fields).forEach(([key, input]) => {
     input.value = saved[key] || "";
     input.addEventListener("input", saveSettings);
@@ -186,6 +267,8 @@ async function init() {
   chrome.tabs.onActivated.addListener(handleTabActivated);
   chrome.runtime.onMessage.addListener((message, sender) => {
     if (message?.type === "EEH_SCROLL_ACTIVITY") handleContentScroll(sender);
+    if (message?.type === "EEH_SCHOLAR_LINK_CLICKED") rememberGoogleScholarLinkClick(sender);
+    if (message?.type === "EEH_HIGHLIGHT_CLICKED") focusResultCardFromPage(message, sender);
   });
   updatePauseUi();
   const initialTab = await getActiveTab();
@@ -360,6 +443,8 @@ function rememberTabResearchSettings(tabId, settings) {
 async function handleTabRemoved(tabId) {
   const key = String(tabId);
   closedTabIds.add(key);
+  scholarQualifiedPages.delete(tabId);
+  recentScholarLinkClicks = recentScholarLinkClicks.filter((click) => click.sourceTabId !== tabId && click.claimedTabId !== tabId);
   delete tabResearchSettings[key];
   tabSettingsWriteQueue = tabSettingsWriteQueue
     .catch(() => {})
@@ -498,6 +583,9 @@ async function rememberActiveUrl() {
 async function handleActivePageChanged(tab) {
   const generation = ++activePageGeneration;
   if (!tab?.id) return;
+  if (scholarQualifiedPages.has(tab.id) && scholarQualifiedPages.get(tab.id) !== tab.url) {
+    scholarQualifiedPages.delete(tab.id);
+  }
   const outgoingTabId = currentSettingsTabId;
   const outgoingSettings = getSettings();
   if (outgoingTabId !== null) await rememberTabResearchSettings(outgoingTabId, outgoingSettings);
@@ -595,9 +683,20 @@ async function handleActivePageChanged(tab) {
 }
 
 async function autoScanCurrentTab() {
-  if (eehPaused || !isAutomaticScanningAllowed(storedScanMode) || autoScanInFlight) return;
-  const activeTab = await getActiveTab();
+  if (eehPaused || !isAutomaticScanningAllowed(storedScanMode)) return;
+  let activeTab = await getActiveTab();
   if (!activeTab?.id) return;
+  if (activeTab.status === "loading") {
+    activeTab = await waitForTabReady(activeTab);
+    if (!activeTab) return;
+  }
+  const requestKey = JSON.stringify({ tabId: activeTab.id, url: activeTab.url, settings: getSettings() });
+  if (autoScanInFlight || scanInProgress) {
+    if (requestKey !== activeAutoScanKey) {
+      queuedAutoScanRequest = { tabId: activeTab.id, url: activeTab.url };
+    }
+    return;
+  }
   if (getBlockedSiteRuleForUrl(activeTab.url || "")) {
     showBlockedPage(activeTab);
     return;
@@ -616,17 +715,48 @@ async function autoScanCurrentTab() {
   }
 
   autoScanInFlight = true;
+  activeAutoScanKey = requestKey;
   try {
     await scanCurrentTab({ auto: true });
   } finally {
     autoScanInFlight = false;
+    activeAutoScanKey = "";
     if (scrollScanQueued && queuedScrollTabId) {
       const tabId = queuedScrollTabId;
       scrollScanQueued = false;
       queuedScrollTabId = null;
       window.setTimeout(() => handleContentScroll({ tab: { id: tabId } }), 150);
     }
+    scheduleQueuedAutoScan();
   }
+}
+
+async function waitForTabReady(expectedTab) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const [tab, activeTab] = await Promise.all([
+      chrome.tabs.get(expectedTab.id).catch(() => null),
+      getActiveTab()
+    ]);
+    if (!tab || activeTab?.id !== expectedTab.id || tab.url !== expectedTab.url) return null;
+    if (tab.status !== "loading") return tab;
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+  }
+  return null;
+}
+
+function scheduleQueuedAutoScan() {
+  if (!queuedAutoScanRequest || autoScanInFlight || scanInProgress) return;
+  const request = queuedAutoScanRequest;
+  queuedAutoScanRequest = null;
+  if (eehPaused || !isAutomaticScanningAllowed(storedScanMode)) return;
+  window.setTimeout(async () => {
+    if (eehPaused || !isAutomaticScanningAllowed(storedScanMode)) return;
+    const activeTab = await getActiveTab();
+    if (activeTab?.id === request.tabId && activeTab.url === request.url) {
+      await autoScanCurrentTab();
+    }
+  }, 100);
 }
 
 async function getActiveTab() {
@@ -784,6 +914,7 @@ async function scanCurrentTab(options = {}) {
       queuedScrollTabId = null;
       window.setTimeout(() => handleContentScroll({ tab: { id: tabId } }), 150);
     }
+    if (!auto) scheduleQueuedAutoScan();
   }
 }
 
@@ -936,7 +1067,52 @@ async function isAutomaticPage(tab, mode) {
   if (mode === "manual") return false;
   const url = tab.url || "";
   if (isKnownNonScholarlyUrl(url)) return false;
+  if (isGoogleScholarUrl(url)) return true;
+  if (isGoogleScholarLinkedPage(tab)) return true;
   return looksScholarly(url);
+}
+
+function isGoogleScholarUrl(value) {
+  try {
+    return /(^|\.)scholar\.google\./i.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function rememberGoogleScholarLinkClick(sender) {
+  const sourceTabId = sender.tab?.id;
+  if (!Number.isInteger(sourceTabId) || !isGoogleScholarUrl(sender.url || "")) return;
+  const now = Date.now();
+  recentScholarLinkClicks = recentScholarLinkClicks.filter((click) => now - click.clickedAt < 60_000);
+  const click = { sourceTabId, clickedAt: now, claimedTabId: null };
+  recentScholarLinkClicks.push(click);
+  if (recentScholarLinkClicks.length > 30) recentScholarLinkClicks.shift();
+  window.setTimeout(() => {
+    recentScholarLinkClicks = recentScholarLinkClicks.filter((item) => item !== click);
+  }, 60_000);
+}
+
+function isGoogleScholarLinkedPage(tab) {
+  if (!Number.isInteger(tab?.id)) return false;
+  const url = tab.url || "";
+  if (scholarQualifiedPages.get(tab.id) === url) return true;
+  scholarQualifiedPages.delete(tab.id);
+
+  const now = Date.now();
+  recentScholarLinkClicks = recentScholarLinkClicks.filter((click) => now - click.clickedAt < 60_000);
+  const click = recentScholarLinkClicks.find((item) =>
+    (item.claimedTabId === null || item.claimedTabId === tab.id)
+      && (item.sourceTabId === tab.id || item.sourceTabId === tab.openerTabId)
+  );
+  if (!click) return false;
+
+  click.claimedTabId = tab.id;
+  scholarQualifiedPages.set(tab.id, url);
+  if (tab.status !== "loading") {
+    recentScholarLinkClicks = recentScholarLinkClicks.filter((item) => item !== click);
+  }
+  return true;
 }
 
 function isKnownNonScholarlyUrl(url) {
@@ -1061,6 +1237,7 @@ function renderResults() {
   visibleResults.forEach((result, index) => {
     const card = document.createElement("article");
     card.className = "result";
+    card.dataset.resultId = result.id;
     if (result.canHighlight !== false) {
       card.tabIndex = 0;
       card.setAttribute("role", "button");
@@ -1110,7 +1287,7 @@ function renderResults() {
     const action = document.createElement("div");
     if (result.canHighlight === false) {
       action.className = "pageNote";
-      action.textContent = t("page_note_no_highlight");
+      action.textContent = t(result.confidence === "reference" ? "page_note_reference_not_highlighted" : "page_note_no_highlight");
     } else {
       const focusButton = document.createElement("button");
       focusButton.className = "cardButton";
@@ -1126,6 +1303,27 @@ function renderResults() {
     else card.append(meta, sentence, fieldsBlock, action);
     resultsEl.append(card);
   });
+}
+
+function focusResultCardFromPage(message, sender) {
+  if (!Number.isInteger(sender.tab?.id) || sender.tab.id !== currentSettingsTabId) return;
+  const result = currentResults.find((candidate) => candidate.id === message.id);
+  if (!result) return;
+
+  if (!getVisibleResults().some((candidate) => candidate.id === result.id)) {
+    confidenceFilter.value = "allWithReferences";
+    renderResults();
+  }
+  const card = [...resultsEl.querySelectorAll("[data-result-id]")]
+    .find((element) => element.dataset.resultId === result.id);
+  if (!card) return;
+
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  card.focus({ preventScroll: true });
+  card.classList.remove("eeh-selected");
+  void card.offsetWidth;
+  card.classList.add("eeh-selected");
+  window.setTimeout(() => card.classList.remove("eeh-selected"), 2200);
 }
 
 function getVisibleResults() {
@@ -1632,7 +1830,7 @@ function scanPdfPages(pages, settings, title, url) {
   const intent = inferIntent(settings);
   const conceptTerms = normalizeTerms([settings.conceptOne, settings.conceptTwo]);
   const questionTerms = termsFromText(settings.question || "");
-  const extraTerms = normalizeTerms((settings.extraTerms || "").split(/[,;\n]/));
+  const extraTerms = parseExtraTerms(settings.extraTerms || "");
   const allTerms = [...new Set([...conceptTerms, ...questionTerms, ...extraTerms])];
   const allCandidates = [];
   let inReferenceSection = false;
@@ -1645,7 +1843,7 @@ function scanPdfPages(pages, settings, title, url) {
       if (scored.score < intent.threshold) return;
       const answerTerms = extractAnswerTerms(sentence, intent);
       const order = allCandidates.length;
-      const isReference = inReferenceSection || isReferenceSentence(sentence);
+      const isReference = inReferenceSection;
 
       allCandidates.push({
         id: `pdf-${page.pageNumber || pageIndex + 1}-${sentenceIndex}`,
@@ -1669,12 +1867,8 @@ function scanPdfPages(pages, settings, title, url) {
 }
 
 function startsReferenceSection(text) {
-  return /\b(references|bibliography|literature cited|works cited)\b/i.test(text.slice(0, 300));
-}
-
-function isReferenceSentence(sentence) {
-  const citationLike = /\(\d{4}\)|\bdoi\b|https?:\/\/|[A-Z][A-Za-z-]+,\s+[A-Z]\./g;
-  return (sentence.match(citationLike) || []).length >= 2;
+  const beginning = normalizeSpaces(text).slice(0, 300);
+  return /^(?:\d+(?:\.\d+)*\.?\s*)?(?:references|reference list|bibliography|literature cited|works cited|referencias|bibliografía|bibliografia|referências|literaturverzeichnis|список литературы|литература|参考文献|参考資料|文献|참고문헌)\s*[:：]?(?:\s|$)/iu.test(beginning);
 }
 
 const FOOD_EVIDENCE_TERMS = [
@@ -1713,7 +1907,7 @@ function scoreSentence(sentence, conceptTerms, allTerms, intent = inferIntent({}
 
   for (const term of allTerms) {
     if (!conceptMatches.includes(term) && includesTerm(lower, term)) {
-      score += term.length > 8 ? 2 : 1;
+      score += containsCjkScript(term) ? 3 : (term.length > 8 ? 2 : 1);
       matches.push(term);
     }
   }
@@ -1993,6 +2187,27 @@ function conceptLabel(settings, matches) {
 }
 
 function splitSentences(text) {
+  let chunks = [text];
+  if (containsCjkScript(text)) {
+    const locale = getCjkLocale(text);
+    if (typeof Intl.Segmenter === "function") {
+      const segmenter = new Intl.Segmenter(locale, { granularity: "sentence" });
+      chunks = [...segmenter.segment(text)].map(({ segment }) => normalizeSpaces(segment));
+    } else {
+      chunks = text.split(/(?<=[。！？!?])\s*|\n+/u).map(normalizeSpaces);
+    }
+  }
+  return [...new Set(chunks.flatMap((chunk) => {
+    const westernSentences = splitWesternSentences(chunk);
+    return westernSentences.length > 1 ? westernSentences : [chunk];
+  }).map(normalizeSpaces))]
+    .filter((sentence) => {
+      const minLength = containsCjkScript(sentence) ? 8 : 20;
+      return codePointLength(sentence) >= minLength && codePointLength(sentence) <= 800;
+    });
+}
+
+function splitWesternSentences(text) {
   const marker = "\u0000";
   const abbreviations = /\b(?:e\.g|i\.e|et al|fig|eq|dr|prof|vs|no|inc|approx|dept|vol|pp)\./gi;
   const protectedText = text.replace(/\s+/g, " ").replace(abbreviations, (match) => match.replaceAll(".", marker));
@@ -2004,7 +2219,40 @@ function splitSentences(text) {
 
 function termsFromText(text) {
   const stopWords = new Set(["about", "after", "again", "against", "also", "and", "are", "because", "been", "between", "does", "for", "from", "has", "have", "how", "into", "its", "that", "the", "their", "then", "there", "this", "with", "what", "when", "where", "whether", "which", "why"]);
-  return normalizeTerms(text.split(/[^A-Za-z0-9-]+/).filter((word) => word.length > 2 && !stopWords.has(word.toLowerCase())));
+  const latinTerms = text.split(/[^\p{L}\p{N}-]+/u).filter((word) => word.length > 2 && !stopWords.has(word.toLowerCase()));
+  const cjkTerms = containsCjkScript(text) ? cjkTermsFromText(text, stopWords) : [];
+  return normalizeTerms([...latinTerms, ...cjkTerms]);
+}
+
+function cjkTermsFromText(text, latinStopWords = new Set()) {
+  const stopWords = new Set([...latinStopWords,
+    "的", "了", "和", "是", "在", "与", "及", "或", "把", "被", "这", "那", "什么", "如何", "怎么", "吗", "呢", "啊",
+    "の", "は", "が", "を", "に", "で", "と", "も", "へ", "から", "まで", "です", "ます", "する", "した", "いる", "ある", "こと",
+    "은", "는", "이", "가", "을", "를", "에", "의", "와", "과", "도", "로", "으로", "하다", "합니다", "것", "수"
+  ]);
+  if (typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(getCjkLocale(text), { granularity: "word" });
+    return normalizeTerms([...segmenter.segment(text)
+      .filter((part) => part.isWordLike)
+      .map((part) => part.segment)
+      .filter((term) => !stopWords.has(term.toLowerCase()))]);
+  }
+  const pieces = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+|[A-Za-z0-9-]{3,}/gu) || [];
+  return normalizeTerms(pieces.filter((term) => !stopWords.has(term.toLowerCase())));
+}
+
+function containsCjkScript(text) {
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text);
+}
+
+function getCjkLocale(text) {
+  if (/\p{Script=Hangul}/u.test(text)) return "ko";
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return "ja";
+  return "zh";
+}
+
+function codePointLength(text) {
+  return [...text].length;
 }
 
 function dedupeCandidates(candidates) {
@@ -2021,13 +2269,60 @@ function normalizeTerms(terms) {
   return [...new Set(terms.map((term) => term?.trim().toLowerCase()).filter(Boolean))];
 }
 
+function parseExtraTerms(value) {
+  const terms = [];
+  const quotes = new Map([
+    ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"], ["「", "」"], ["『", "』"]
+  ]);
+  const separators = /[,，、﹐﹑;；؛،]/u;
+  let token = "";
+  let closingQuote = "";
+  const flush = () => {
+    const term = token.trim();
+    if (term) terms.push(term);
+    token = "";
+  };
+
+  for (const char of String(value || "")) {
+    if (closingQuote) {
+      if (char === closingQuote) closingQuote = "";
+      else token += char;
+      continue;
+    }
+    if (quotes.has(char) && !token.trim()) {
+      closingQuote = quotes.get(char);
+      continue;
+    }
+    if (separators.test(char)) flush();
+    else token += char;
+  }
+  flush();
+  return normalizeTerms(terms);
+}
+
 function includesTerm(lowerText, term) {
   if (!term) return false;
   const normalized = term.toLowerCase().trim();
-  if (matchesTermBoundary(lowerText, normalized)) return true;
-  if (normalized.endsWith("s") && matchesTermBoundary(lowerText, normalized.slice(0, -1))) return true;
+  const aliases = termAliases(normalized);
+  if (aliases.some((alias) => matchesWholeTerm(lowerText, alias))) return true;
+  if (containsCjkScript(normalized)) {
+    const compactTerm = normalized.replace(/\s+/g, "");
+    const compactText = lowerText.replace(/\s+/g, "");
+    if (compactText.includes(compactTerm)) return true;
+  }
   const words = normalized.split(/\s+/).filter((word) => word.length > 2);
-  return words.length > 1 && words.some((word) => matchesTermBoundary(lowerText, word.endsWith("s") ? word.slice(0, -1) : word));
+  return words.length > 1 && words.some((word) => termAliases(word).some((alias) => matchesWholeTerm(lowerText, alias)));
+}
+
+function termAliases(term) {
+  const bambooTerms = ["bamboo", "bamboos", "竹子", "竹材"];
+  return bambooTerms.includes(term) ? bambooTerms : [term];
+}
+
+function matchesWholeTerm(lowerText, term) {
+  if (containsCjkScript(term)) return lowerText.includes(term);
+  if (matchesTermBoundary(lowerText, term)) return true;
+  return term.endsWith("s") && matchesTermBoundary(lowerText, term.slice(0, -1));
 }
 
 function matchesTermBoundary(text, term) {

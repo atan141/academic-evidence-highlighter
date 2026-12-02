@@ -31,11 +31,13 @@ The extension does not bypass paywalls, subscriptions, login requirements, DRM, 
 
 ## Page Scanning and User Controls
 
-The extension processes text from the current page or a PDF according to the scanning mode selected by the user. Automatic scanning starts in **Scholarly pages only** mode, which checks the page address before loading the page-reading script. An unrecognized page is not read unless the user chooses a one-time scan. If the user selects **Any page** or starts a scan on a page containing personal communications, visible text on that page may be processed locally for candidate evidence. On pages where automatic scanning is allowed, scrolling can trigger scans of newly loaded text. Users can pause automatic scanning; pausing clears displayed results and page highlights while preserving research settings. A scan request while paused asks the user to confirm before resuming.
+The extension processes text from the current page or a PDF according to the scanning mode selected by the user. Automatic scanning starts in **Scholarly pages only** mode, which checks the page address before loading the page-reading script. An unrecognized page is not read unless the user chooses a one-time scan. External result pages opened from Google Scholar are also treated as scholarly for automatic scanning, regardless of article language; user block rules and known non-scholarly communication/social domains still take priority. If the user selects **Any page** or starts a scan on a page containing personal communications, visible text on that page may be processed locally for candidate evidence. On pages where automatic scanning is allowed, scrolling can trigger scans of newly loaded text. Users can pause automatic scanning; pausing clears displayed results and page highlights while preserving research settings. A scan request while paused asks the user to confirm before resuming.
 
 ## No Professional Advice
 
 The extension does not provide legal, medical, financial, scientific, or academic advice. It is a productivity tool for finding text that may be relevant to a user's own research question.
+
+The extension automatically combines space-separated terms with Chinese, Japanese, or Korean terms when those scripts appear. It segments matching text locally and includes a small bamboo alias (bamboo, 竹子, and 竹材); this is not general-purpose translation, and every language or page layout may not be matched correctly.
 
 ## Intellectual Property
 

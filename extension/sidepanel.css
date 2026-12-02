@@ -29,12 +29,73 @@ body {
   padding: 16px;
 }
 
+.topbarIdentity {
+  min-width: 0;
+}
+
 .scanControl {
   align-items: flex-end;
   display: grid;
   gap: 5px;
   justify-items: end;
   min-width: 126px;
+}
+
+.fieldLabelRow {
+  align-items: center;
+  display: flex;
+  gap: 5px;
+}
+
+.fieldLabelRow label {
+  display: block;
+}
+
+.helpButton {
+  align-items: center;
+  border-radius: 50%;
+  display: inline-flex;
+  flex: none;
+  font-size: 10px;
+  font-weight: 750;
+  height: 16px;
+  justify-content: center;
+  line-height: 1;
+  min-height: 16px;
+  min-width: 16px;
+  padding: 0;
+  width: 16px;
+}
+
+.helpControl {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  position: relative;
+}
+
+.helpTooltip {
+  background: #ffffff;
+  border: 1px solid #aebdca;
+  border-radius: 7px;
+  box-shadow: 0 5px 18px rgba(20, 35, 50, 0.24);
+  color: #34414d;
+  display: block;
+  font-size: 12px;
+  font-weight: 450;
+  left: 12px;
+  line-height: 1.4;
+  max-width: min(300px, calc(100vw - 24px));
+  min-width: 210px;
+  padding: 9px 11px;
+  position: fixed;
+  top: 12px;
+  width: min(300px, calc(100vw - 24px));
+  z-index: 50;
+}
+
+.helpTooltip[hidden] {
+  display: none;
 }
 
 .topbarActions {
@@ -141,6 +202,11 @@ h1 {
   margin: 0 0 4px;
 }
 
+.controlField {
+  display: grid;
+  gap: 5px;
+}
+
 p {
   color: #5c6873;
   font-size: 13px;
@@ -169,6 +235,50 @@ label {
   font-size: 11px;
   font-weight: 400;
   line-height: 1.4;
+}
+
+@media (max-width: 420px) {
+  .topbar {
+    gap: 5px;
+    padding: 7px 10px;
+  }
+
+  .topbar h1 {
+    font-size: 14px;
+    line-height: 1.15;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar p {
+    display: none;
+  }
+
+  .topbarActions {
+    gap: 4px;
+  }
+
+  .topbarActions button {
+    font-size: 10px;
+    min-height: 30px;
+    padding: 4px 5px;
+  }
+
+  .blockedSitesToggle {
+    gap: 3px;
+  }
+
+  .scanControl {
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .scanState {
+    font-size: 9px;
+    line-height: 1;
+  }
 }
 
 .blockedSitesCount {
@@ -413,6 +523,16 @@ button.primary {
   padding: 11px;
 }
 
+.result.eeh-selected {
+  outline: 3px solid #1368b2;
+  outline-offset: 3px;
+  animation: eeh-card-pulse 0.75s ease-in-out 2;
+}
+
+@keyframes eeh-card-pulse {
+  50% { box-shadow: 0 0 0 6px rgba(19, 104, 178, 0.22); }
+}
+
 .result:hover,
 .result:focus {
   border-color: #1368b2;
@@ -524,6 +644,12 @@ button.primary {
     border-color: #3d3d3d;
   }
 
+  .helpTooltip {
+    background: #202020;
+    border-color: #666666;
+    color: #f5f5f5;
+  }
+
   .topbar,
   .controls,
   .summary,
@@ -566,11 +692,7 @@ button.primary {
   .sessionHint,
   .blockedSitesToggle[aria-expanded="true"],
   .blockedSitesList li,
-  .pill,
-  .pill.high,
-  .pill.medium,
-  .pill.low,
-  .pill.reference {
+  .pill {
     background: #1c1c1c;
     color: #f0f0f0;
     border-color: #444444;

@@ -15,7 +15,8 @@ Agate: Academic Evidence Highlighter helps users find and review candidate evide
 The extension uses the following data only for the user-facing evidence-highlighting feature:
 
 - Active tab URL and title
-- Active tab address checked locally against known scholarly publishers and academic URL patterns in scholarly-only mode
+- Active tab address checked locally against known scholarly publishers and academic URL patterns in scholarly-only mode; an external Google Scholar result click can also qualify its destination without inspecting that page to determine its language
+- A short-lived in-memory source tab ID and click time for external Google Scholar result links, used to recognize the resulting page as scholarly; the clicked link URL and page text are not retained by this check
 - Visible page text from the active tab
 - Accessible PDF text
 - PDF files manually selected by the user
@@ -26,7 +27,7 @@ The extension uses the following data only for the user-facing evidence-highligh
 - User interface preferences such as sort and filter choices
 - User-entered blocked domains and paths, used locally to skip matching addresses before requesting page text or injecting the page reader
 - Generated candidate evidence cards and CSV export content
-- Per-tab research questions, concepts, and extra terms held in Chrome session storage and removed when tabs close or the browser session ends
+- Per-tab research questions, concepts, extra terms held in Chrome session storage and removed when tabs close or the browser session ends
 
 ## Data the Extension Stores
 
@@ -43,7 +44,7 @@ Stored with Chrome storage:
 - One-time version notice dismissal state
 - Blocked website and path rules (Chrome local storage for this browser profile; not Chrome Sync)
 
-The active research fields are also associated with their open tab in Chrome session storage. This lets the side panel restore each tab's question and concepts without keeping a persistent results database.
+The active research fields are associated with their open tab in Chrome session storage. This lets the side panel restore each tab's question and concepts without keeping a persistent results database.
 
 Kept only in extension memory while the page remains open unless exported by the user:
 
@@ -86,7 +87,7 @@ Used to scan the active tab when an eligible automatic-scan mode is enabled, inc
 
 ### `scripting`
 
-Used to inject the page-reading script only after a page is eligible for automatic scanning or when the user explicitly starts a scan. In scholarly-only mode, the extension checks the URL before injection and does not inspect page text or search fields on unrecognized pages.
+Used to inject the page-reading script only after a page is eligible for automatic scanning or when the user explicitly starts a scan. In scholarly-only mode, the extension checks the URL before injection and does not inspect page text or search fields on unrecognized pages. It also recognizes external result pages opened from Google Scholar using a temporary in-memory tab-click record. User block rules and known non-scholarly communication/social domains still override that exception.
 
 ### `storage`
 

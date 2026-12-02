@@ -6,8 +6,15 @@ globalThis.__EEH_CONTENT_LOADED__ = true;
 
 // Localized generated summary templates: the template words come from
 // _locales via chrome.i18n, while user terms and paper text stay verbatim
-// as placeholders. Scoring, tokenizing, and matching code is untouched.
+// as placeholders. Matching stays local; the selected language controls token
+// and sentence segmentation without translating user or page text.
 const t = (key, subs) => chrome.i18n.getMessage(key, subs);
+
+if (isGoogleScholarUrl(location.href)) {
+  document.addEventListener("click", reportGoogleScholarResultClick, true);
+  document.addEventListener("auxclick", reportGoogleScholarResultClick, true);
+}
+document.addEventListener("click", handleEvidenceHighlightClick, true);
 
 let scrollIdleTimer = 0;
 let lastScrollSignalAt = 0;
@@ -140,6 +147,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
+function isGoogleScholarUrl(value) {
+  try {
+    return /(^|\.)scholar\.google\./i.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function reportGoogleScholarResultClick(event) {
+  const target = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (!target || !target.closest(".gs_r, .gs_rt, .gs_or_ggsm")) return;
+  try {
+    const destination = new URL(target.href, location.href);
+    if (!/^https?:$/.test(destination.protocol) || destination.hostname === location.hostname) return;
+    chrome.runtime.sendMessage({ type: "EEH_SCHOLAR_LINK_CLICKED" }).catch(() => {});
+  } catch {
+    // Ignore malformed or non-web links.
+  }
+}
+
 function handlePageScroll(event) {
   if (pageReaderDisabled) return;
   if (!event.isTrusted) return;
@@ -174,7 +201,7 @@ function scanPage(settings) {
     settings.conceptTwo
   ]);
   const questionTerms = termsFromText(settings.question || "");
-  const extraTerms = normalizeTerms((settings.extraTerms || "").split(/[,;\n]/));
+  const extraTerms = parseExtraTerms(settings.extraTerms || "");
   const allTerms = [...new Set([...conceptTerms, ...questionTerms, ...extraTerms])];
 
   const blocks = getReadableBlocks();
@@ -184,7 +211,7 @@ function scanPage(settings) {
 
   blocks.forEach((block, blockIndex) => {
     const text = normalizeSpaces(block.innerText || "");
-    if (!text || (block.isVideoTitle ? text.length < 4 : text.length < 35)) return;
+    if (!text || (block.isVideoTitle ? text.length < 4 : isShortTextBlock(text))) return;
     const context = getTargetContext(settings, text);
     const isReference = isReferenceBlock(block, text);
 
@@ -221,7 +248,12 @@ function scanPage(settings) {
   deduped.forEach((candidate) => {
     const block = blocks.find((item) => normalizeSpaces(item.innerText || "").includes(candidate.sentence));
     const element = block?.element || block;
-    candidate.canHighlight = Boolean(element && !block?.isTextFallback && highlightSentence(element, candidate));
+    candidate.canHighlight = Boolean(
+      candidate.confidence !== "reference"
+      && element
+      && !block?.isTextFallback
+      && highlightSentence(element, candidate)
+    );
     const key = normalizeSpaces(candidate.sentence).toLowerCase();
     accumulatedResults.set(key, candidate);
   });
@@ -234,13 +266,15 @@ function scanPage(settings) {
 }
 
 function isReferenceBlock(block, text) {
-  if (block.closest?.("[id*='ref' i], [class*='ref' i], [id*='bibliography' i], [class*='bibliography' i], [id*='citation' i], [class*='citation' i]")) {
+  const referenceContainer = block.closest?.([
+    "[id='refs' i]", "[id='references' i]", "[id^='references-' i]", "[id^='ref-list' i]", "[id='reference-list' i]",
+    "[class~='references' i]", "[class~='reference-list' i]", "[class~='ref-list' i]",
+    "[id*='bibliography' i]", "[class*='bibliography' i]"
+  ].join(","));
+  if (referenceContainer) {
     return true;
   }
-  if (/^(references|bibliography|literature cited|works cited)\b/i.test(text)) return true;
-  const citationLike = /\(\d{4}\)|\bdoi\b|https?:\/\/|[A-Z][A-Za-z-]+,\s+[A-Z]\./g;
-  const matches = text.match(citationLike) || [];
-  return matches.length >= 3 && text.length < 1200;
+  return /^(?:references|reference list|bibliography|literature cited|works cited|referencias|bibliografía|bibliografia|referências|literaturverzeichnis|список литературы|литература|参考文献|参考資料|文献|참고문헌)\s*[:：]?$/iu.test(normalizeSpaces(text));
 }
 
 function getReadableBlocks() {
@@ -252,6 +286,10 @@ function getReadableBlocks() {
     ".gs_rs",
     ".gs_a",
     ".abstract",
+    "[id*='abstract' i]",
+    "[class*='abstract' i]",
+    "[class~='abs']",
+    "[id='Abs' i]",
     ".article p",
     ".article",
     ".body p",
@@ -371,7 +409,7 @@ function scoreSentence(sentence, conceptTerms, allTerms, intent = inferIntent({}
 
   for (const term of allTerms) {
     if (!conceptMatches.includes(term) && includesTerm(lower, term)) {
-      score += term.length > 8 ? 2 : 1;
+      score += containsCjkScript(term) ? 3 : (term.length > 8 ? 2 : 1);
       matches.push(term);
     }
   }
@@ -428,6 +466,27 @@ function scoreVideoTitle(title, allTerms, intent) {
 }
 
 function splitSentences(text) {
+  let chunks = [text];
+  if (containsCjkScript(text)) {
+    const locale = getCjkLocale(text);
+    if (typeof Intl.Segmenter === "function") {
+      const segmenter = new Intl.Segmenter(locale, { granularity: "sentence" });
+      chunks = [...segmenter.segment(text)].map(({ segment }) => normalizeSpaces(segment));
+    } else {
+      chunks = text.split(/(?<=[。！？!?])\s*|\n+/u).map(normalizeSpaces);
+    }
+  }
+  return [...new Set(chunks.flatMap((chunk) => {
+    const westernSentences = splitWesternSentences(chunk);
+    return westernSentences.length > 1 ? westernSentences : [chunk];
+  }).map(normalizeSpaces))]
+    .filter((sentence) => {
+      const minLength = containsCjkScript(sentence) ? 8 : 20;
+      return codePointLength(sentence) >= minLength && codePointLength(sentence) <= 800;
+    });
+}
+
+function splitWesternSentences(text) {
   const marker = "\u0000";
   const abbreviations = /\b(?:e\.g|i\.e|et al|fig|eq|dr|prof|vs|no|inc|approx|dept|vol|pp)\./gi;
   const protectedText = text.replace(/\s+/g, " ").replace(abbreviations, (match) => match.replaceAll(".", marker));
@@ -801,6 +860,19 @@ function focusHighlight(id, sentence = "") {
   return true;
 }
 
+function handleEvidenceHighlightClick(event) {
+  const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+  const highlight = target?.closest("mark.eeh-highlight[data-eeh-id]");
+  if (!highlight) return;
+  event.preventDefault();
+  event.stopPropagation();
+  chrome.runtime.sendMessage({
+    type: "EEH_HIGHLIGHT_CLICKED",
+    id: highlight.dataset.eehId,
+    url: location.href
+  }).catch(() => {});
+}
+
 function findElementContainingSentence(sentence) {
   const target = normalizeSpaces(sentence);
   if (!target) return null;
@@ -902,9 +974,47 @@ function termsFromText(text) {
     "why"
   ]);
 
-  return normalizeTerms(text.split(/[^A-Za-z0-9-]+/).filter((word) => {
+  const latinTerms = text.split(/[^\p{L}\p{N}-]+/u).filter((word) => {
     return word.length > 2 && !stopWords.has(word.toLowerCase());
-  }));
+  });
+  const cjkTerms = containsCjkScript(text) ? cjkTermsFromText(text, stopWords) : [];
+  return normalizeTerms([...latinTerms, ...cjkTerms]);
+}
+
+function cjkTermsFromText(text, latinStopWords = new Set()) {
+  const stopWords = new Set([...latinStopWords,
+    "的", "了", "和", "是", "在", "与", "及", "或", "把", "被", "这", "那", "什么", "如何", "怎么", "吗", "呢", "啊",
+    "の", "は", "が", "を", "に", "で", "と", "も", "へ", "から", "まで", "です", "ます", "する", "した", "いる", "ある", "こと",
+    "은", "는", "이", "가", "을", "를", "에", "의", "와", "과", "도", "로", "으로", "하다", "합니다", "것", "수"
+  ]);
+  if (typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(getCjkLocale(text), { granularity: "word" });
+    return normalizeTerms([...segmenter.segment(text)]
+      .filter((part) => part.isWordLike)
+      .map((part) => part.segment)
+      .filter((term) => !stopWords.has(term.toLowerCase())));
+  }
+  const pieces = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+|[A-Za-z0-9-]{3,}/gu) || [];
+  return normalizeTerms(pieces.filter((term) => !stopWords.has(term.toLowerCase())));
+}
+
+function containsCjkScript(text) {
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text);
+}
+
+function getCjkLocale(text) {
+  if (/\p{Script=Hangul}/u.test(text)) return "ko";
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return "ja";
+  return "zh";
+}
+
+function codePointLength(text) {
+  return [...text].length;
+}
+
+function isShortTextBlock(text) {
+  if (containsCjkScript(text)) return codePointLength(text) < 8;
+  return text.length < 35;
 }
 
 function suggestSettingsFromPage() {
@@ -913,7 +1023,10 @@ function suggestSettingsFromPage() {
     return { question: "", conceptOne: "", conceptTwo: "", extraTerms: "", source: "none" };
   }
 
-  const concepts = inferConceptsFromQuery(queryInfo.query);
+  const concepts = containsCjkScript(queryInfo.query)
+    ? termsFromText(queryInfo.query).slice(0, 6)
+    : inferConceptsFromQuery(queryInfo.query);
+  if (containsCjkScript(queryInfo.query) && !concepts.length) concepts.push(queryInfo.query.trim());
   return {
     question: queryInfo.query,
     conceptOne: concepts[0] || "",
@@ -1071,13 +1184,60 @@ function normalizeTerms(terms) {
   return [...new Set(terms.map((term) => term?.trim().toLowerCase()).filter(Boolean))];
 }
 
+function parseExtraTerms(value) {
+  const terms = [];
+  const quotes = new Map([
+    ['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"], ["「", "」"], ["『", "』"]
+  ]);
+  const separators = /[,，、﹐﹑;；؛،]/u;
+  let token = "";
+  let closingQuote = "";
+  const flush = () => {
+    const term = token.trim();
+    if (term) terms.push(term);
+    token = "";
+  };
+
+  for (const char of String(value || "")) {
+    if (closingQuote) {
+      if (char === closingQuote) closingQuote = "";
+      else token += char;
+      continue;
+    }
+    if (quotes.has(char) && !token.trim()) {
+      closingQuote = quotes.get(char);
+      continue;
+    }
+    if (separators.test(char)) flush();
+    else token += char;
+  }
+  flush();
+  return normalizeTerms(terms);
+}
+
 function includesTerm(lowerText, term) {
   if (!term) return false;
   const normalized = term.toLowerCase().trim();
-  if (matchesTermBoundary(lowerText, normalized)) return true;
-  if (normalized.endsWith("s") && matchesTermBoundary(lowerText, normalized.slice(0, -1))) return true;
+  const aliases = termAliases(normalized);
+  if (aliases.some((alias) => matchesWholeTerm(lowerText, alias))) return true;
+  if (containsCjkScript(normalized)) {
+    const compactTerm = normalized.replace(/\s+/g, "");
+    const compactText = lowerText.replace(/\s+/g, "");
+    if (compactText.includes(compactTerm)) return true;
+  }
   const words = normalized.split(/\s+/).filter((word) => word.length > 2);
-  return words.length > 1 && words.some((word) => matchesTermBoundary(lowerText, word.endsWith("s") ? word.slice(0, -1) : word));
+  return words.length > 1 && words.some((word) => termAliases(word).some((alias) => matchesWholeTerm(lowerText, alias)));
+}
+
+function termAliases(term) {
+  const bambooTerms = ["bamboo", "bamboos", "竹子", "竹材"];
+  return bambooTerms.includes(term) ? bambooTerms : [term];
+}
+
+function matchesWholeTerm(lowerText, term) {
+  if (containsCjkScript(term)) return lowerText.includes(term);
+  if (matchesTermBoundary(lowerText, term)) return true;
+  return term.endsWith("s") && matchesTermBoundary(lowerText, term.slice(0, -1));
 }
 
 function matchesTermBoundary(text, term) {
