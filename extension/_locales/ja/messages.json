@@ -152,5 +152,22 @@
   "tag_reference": {"message": "参考文献", "description": "Card tag display text only; the logic value stays English."},
   "tag_care_guidance": {"message": "ケアガイダンス", "description": "Card tag display text only; the logic value stays English."},
   "tag_relationship": {"message": "関係", "description": "Card tag display text only; the logic value stays English."},
-  "tag_candidate_evidence": {"message": "候補エビデンス", "description": "Card tag display text only; the logic value stays English."}
+  "tag_candidate_evidence": {"message": "候補エビデンス", "description": "Card tag display text only; the logic value stays English."},
+  "blocked_sites_label": {"message": "ブロック中のサイト"},
+  "blocked_sites_button": {"message": "ブロック一覧"},
+  "close_button_aria": {"message": "閉じる"},
+  "blocked_sites_hint": {"message": "ドメインを入力するとサイト全体をブロックし、パスを追加するとそのページだけをブロックします。ページのテキストを読み取る前にアドレスを確認します。メッセージ画面でアドレスが変わらない場合は、サイト全体をブロックしてください。"},
+  "blocked_sites_placeholder": {"message": "facebook.com または facebook.com/messages"},
+  "blocked_sites_add": {"message": "追加"},
+  "blocked_sites_count": {"message": "（$1）"},
+  "blocked_sites_remove_aria": {"message": "$1 をブロック中のサイトから削除"},
+  "blocked_sites_invalid": {"message": "facebook.com または facebook.com/messages のようなウェブサイトのアドレスを入力してください。"},
+  "blocked_sites_duplicate": {"message": "このアドレスはすでにブロックされています。"},
+  "blocked_sites_limit": {"message": "ブロックできるアドレスは最大50件です。"},
+  "blocked_sites_added": {"message": "アドレスをブロックリストに追加しました。"},
+  "blocked_sites_removed": {"message": "アドレスをブロックリストから削除しました。"},
+  "blocked_page_title": {"message": "このページはブロックリストに一致します"},
+  "blocked_page_message": {"message": "このアドレスが「$1」に一致するため、スキャンをスキップしました。拡張機能はページのテキストを読み取っていません。スキャンするには、ブロック中のサイトからこのルールを削除してください。"},
+  "blocked_sites_manage": {"message": "ブロック中のサイトを管理"},
+  "blocked_sites_empty": {"message": "ブロック中のサイトはありません。"}
 }

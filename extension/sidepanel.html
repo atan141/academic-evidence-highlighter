@@ -13,11 +13,28 @@
           <h1 data-i18n="panel_title">Evidence Finder</h1>
           <p data-i18n="panel_subtitle">Candidate evidence for quick academic review.</p>
         </div>
-        <div class="scanControl">
+        <div class="topbarActions">
+          <button id="blockedSitesToggle" class="blockedSitesToggle" type="button" aria-expanded="false" aria-controls="blockedSitesPopover" data-i18n-title="blocked_sites_label" data-i18n-aria-label="blocked_sites_label"><span aria-hidden="true">▤</span><span data-i18n="blocked_sites_button">Block list</span><span id="blockedSitesCount" class="blockedSitesCount"></span></button>
+          <div class="scanControl">
           <div id="scanState" class="scanState" role="status" data-i18n="scan_state_on">Scanning on</div>
           <button id="pauseButton" class="pauseButton" type="button" data-i18n="pause_button_pause">Pause scanning</button>
+          </div>
         </div>
       </header>
+
+      <section id="blockedSitesPopover" class="blockedSitesPopover" role="dialog" aria-labelledby="blockedSitesHeading" hidden>
+        <div class="blockedSitesPopoverHeader">
+          <strong id="blockedSitesHeading" data-i18n="blocked_sites_label">Blocked sites</strong>
+          <button id="closeBlockedSites" class="blockedSitesClose" type="button" data-i18n-aria-label="close_button_aria">×</button>
+        </div>
+        <p class="fieldHint" data-i18n="blocked_sites_hint">Add a domain to block the whole website, or include a path to block only that section. Matching addresses are checked before page text is read. If messages open without changing the address, block the whole site.</p>
+        <div class="blockedSiteEntry">
+          <input id="blockedSiteInput" type="text" data-i18n-placeholder="blocked_sites_placeholder" placeholder="facebook.com or facebook.com/messages">
+          <button id="addBlockedSiteButton" type="button" data-i18n="blocked_sites_add">Add</button>
+        </div>
+        <div id="blockedSitesFeedback" class="fieldHint blockedSitesFeedback" aria-live="polite"></div>
+        <ul id="blockedSitesList" class="blockedSitesList"></ul>
+      </section>
 
       <div id="upgradeNote" class="upgradeNote" hidden>
         <span data-i18n="upgrade_note">Scanning now starts on scholarly pages only. You can change this below.</span>

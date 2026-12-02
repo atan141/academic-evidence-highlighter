@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Agate: Academic Evidence Highlighter",
   "description": "Highlight evidence sentences in research papers and PDFs from your question and concepts — private, nothing sent to the developer.",
-  "version": "0.17.13",
+  "version": "0.18.2",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
   "host_permissions": ["<all_urls>"],
   "background": {

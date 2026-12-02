@@ -152,5 +152,22 @@
   "tag_reference": {"message": "reference", "description": "Card tag display text only; the logic value stays English."},
   "tag_care_guidance": {"message": "care guidance", "description": "Card tag display text only; the logic value stays English."},
   "tag_relationship": {"message": "relationship", "description": "Card tag display text only; the logic value stays English."},
-  "tag_candidate_evidence": {"message": "candidate evidence", "description": "Card tag display text only; the logic value stays English."}
+  "tag_candidate_evidence": {"message": "candidate evidence", "description": "Card tag display text only; the logic value stays English."},
+  "blocked_sites_label": {"message": "Blocked sites"},
+  "blocked_sites_button": {"message": "Block list"},
+  "close_button_aria": {"message": "Close"},
+  "blocked_sites_hint": {"message": "Add a domain to block the whole website, or include a path to block only that section. Matching addresses are checked before page text is read. If messages open without changing the address, block the whole site."},
+  "blocked_sites_placeholder": {"message": "facebook.com or facebook.com/messages"},
+  "blocked_sites_add": {"message": "Add"},
+  "blocked_sites_count": {"message": "($1)"},
+  "blocked_sites_remove_aria": {"message": "Remove $1 from blocked sites"},
+  "blocked_sites_invalid": {"message": "Enter a website address such as facebook.com or facebook.com/messages."},
+  "blocked_sites_duplicate": {"message": "This address is already in blocked sites."},
+  "blocked_sites_limit": {"message": "You can add up to 50 blocked addresses."},
+  "blocked_sites_added": {"message": "Address added to blocked sites."},
+  "blocked_sites_removed": {"message": "Address removed from blocked sites."},
+  "blocked_page_title": {"message": "This page matches a blocked address"},
+  "blocked_page_message": {"message": "Scanning was skipped because this address matches “$1.” The extension did not read page text. Remove this rule from Blocked sites before scanning this page."},
+  "blocked_sites_manage": {"message": "Manage blocked sites"},
+  "blocked_sites_empty": {"message": "No blocked sites yet."}
 }

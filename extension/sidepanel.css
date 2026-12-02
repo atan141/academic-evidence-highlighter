@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #1e252b;
   background: #f7f8fa;
@@ -19,6 +19,7 @@ body {
 }
 
 .topbar {
+  position: relative;
   align-items: center;
   background: #ffffff;
   border-bottom: 1px solid #dde3ea;
@@ -34,6 +35,65 @@ body {
   gap: 5px;
   justify-items: end;
   min-width: 126px;
+}
+
+.topbarActions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.blockedSitesToggle {
+  align-items: center;
+  color: #34495a;
+  display: inline-flex;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 8px;
+  white-space: nowrap;
+}
+
+.blockedSitesToggle[aria-expanded="true"] {
+  background: #eef5fb;
+  border-color: #1368b2;
+}
+
+.blockedSitesPopover {
+  background: #ffffff;
+  border: 1px solid #cbd6e0;
+  border-radius: 9px;
+  box-shadow: 0 10px 28px rgba(20, 35, 50, 0.22);
+  display: grid;
+  gap: 9px;
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 12px;
+  position: fixed;
+  right: 12px;
+  top: 70px;
+  width: min(340px, calc(100vw - 24px));
+  z-index: 20;
+}
+
+.blockedSitesPopover[hidden] {
+  display: none;
+}
+
+.blockedSitesPopoverHeader {
+  align-items: center;
+  color: #34495a;
+  display: flex;
+  font-size: 13px;
+  justify-content: space-between;
+}
+
+.blockedSitesClose {
+  border: 0;
+  font-size: 20px;
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0;
 }
 
 .scanState {
@@ -109,6 +169,64 @@ label {
   font-size: 11px;
   font-weight: 400;
   line-height: 1.4;
+}
+
+.blockedSitesCount {
+  color: #64717d;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.blockedSiteEntry {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.blockedSiteEntry input {
+  min-width: 0;
+}
+
+.blockedSitesFeedback {
+  min-height: 0;
+  margin-top: 4px;
+}
+
+.blockedSitesList {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.blockedSitesList:empty {
+  display: none;
+}
+
+.blockedSitesList li {
+  align-items: center;
+  background: #f4f7f9;
+  border-radius: 5px;
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 4px 6px 4px 8px;
+}
+
+.blockedSitesList li span {
+  overflow-wrap: anywhere;
+}
+
+.blockedSitesList button {
+  flex: none;
+  font-size: 18px;
+  line-height: 1;
+  min-height: 28px;
+  min-width: 30px;
+  padding: 2px 7px;
 }
 
 input,
@@ -385,4 +503,146 @@ button.primary {
   font-size: 11px;
   line-height: 1.4;
   padding-top: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    color: #f5f5f5;
+    background: #000000;
+  }
+
+  .topbar,
+  .controls,
+  .summary,
+  .resultControls,
+  .result,
+  .blockedSitesPopover,
+  .pausedScanDialog {
+    background: #101010;
+    color: #f5f5f5;
+    border-color: #3d3d3d;
+  }
+
+  .topbar,
+  .controls,
+  .summary,
+  .resultControls {
+    border-bottom-color: #3d3d3d;
+  }
+
+  body,
+  .panel {
+    background: #000000;
+    color: #f5f5f5;
+  }
+
+  h1,
+  label,
+  .blockedSitesPopoverHeader,
+  .blockedSitesToggle,
+  .sentence,
+  .emptyState,
+  .pausedScanDialog,
+  button,
+  input,
+  textarea,
+  select {
+    color: #f5f5f5;
+  }
+
+  p,
+  .fieldHint,
+  .blockedSitesCount,
+  .status,
+  .sessionHint,
+  .summary span,
+  .fields,
+  .pageNote {
+    color: #c2c2c2;
+  }
+
+  .upgradeNote,
+  .sessionHint,
+  .blockedSitesToggle[aria-expanded="true"],
+  .blockedSitesList li,
+  .pill,
+  .pill.high,
+  .pill.medium,
+  .pill.low,
+  .pill.reference {
+    background: #1c1c1c;
+    color: #f0f0f0;
+    border-color: #444444;
+  }
+
+  .scanState,
+  .scanState.paused {
+    color: #dedede;
+  }
+
+  .pauseButton,
+  .blockedSitesToggle[aria-expanded="true"] {
+    border-color: #d6d6d6;
+  }
+
+  .pauseButton {
+    color: #f5f5f5;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    background: #171717;
+    border-color: #565656;
+  }
+
+  button:hover,
+  .blockedSitesToggle[aria-expanded="true"] {
+    background: #292929;
+  }
+
+  button.primary {
+    background: #f5f5f5;
+    border-color: #f5f5f5;
+    color: #111111;
+  }
+
+  input:focus,
+  textarea:focus,
+  select:focus,
+  .result:hover,
+  .result:focus {
+    border-color: #dedede;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.18);
+  }
+
+  .summary,
+  .resultControls,
+  .fields,
+  .pageNote {
+    border-top-color: #3d3d3d;
+  }
+
+  .emptyState {
+    background: #191919;
+    border-color: #555555;
+    border-left-color: #d0d0d0;
+  }
+
+  .answerChip {
+    background: #f0f0f0;
+    color: #111111;
+  }
+
+  .answerText {
+    background: #f5f5f5;
+    border-bottom-color: #111111;
+    color: #111111;
+  }
+
+  .pausedScanDialog::backdrop {
+    background: rgba(0, 0, 0, 0.68);
+  }
 }

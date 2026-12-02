@@ -21,9 +21,10 @@ The extension uses the following data only for the user-facing evidence-highligh
 - PDF files manually selected by the user
 - User-entered research question, concepts, and extra terms
 - Scroll events from the active page, used to request scans of newly loaded content when automatic scanning is enabled
-- Personal communications visible on the active page may be processed locally if the user selects **Any page** or explicitly starts a scan on a page displaying email, text, or chat messages. In **Scholarly pages only** mode, unrecognized pages are not read unless the user chooses a one-time scan.
+- Personal communications visible on the active page may be processed locally if the user selects **Any page** or explicitly starts a scan on a page displaying email, text, or chat messages, unless its address matches a blocked rule. In **Scholarly pages only** mode, unrecognized pages are not read unless the user chooses a one-time scan and the address is not blocked.
 - Search input values and URL query terms on the active page, used locally to update the research fields after a search changes
 - User interface preferences such as sort and filter choices
+- User-entered blocked domains and paths, used locally to skip matching addresses before requesting page text or injecting the page reader
 - Generated candidate evidence cards and CSV export content
 - Per-tab research questions, concepts, and extra terms held in Chrome session storage and removed when tabs close or the browser session ends
 
@@ -40,6 +41,7 @@ Stored with Chrome storage:
 - Automatic scan mode
 - Pause state
 - One-time version notice dismissal state
+- Blocked website and path rules (Chrome local storage for this browser profile; not Chrome Sync)
 
 The active research fields are also associated with their open tab in Chrome session storage. This lets the side panel restore each tab's question and concepts without keeping a persistent results database.
 
@@ -88,7 +90,7 @@ Used to inject the page-reading script only after a page is eligible for automat
 
 ### `storage`
 
-Used to remember the user's research question, concepts, extra terms, sort setting, and filter setting.
+Used to remember the user's research question, concepts, extra terms, sort setting, and filter setting in Chrome Sync, and blocked website rules in Chrome local storage for the current browser profile.
 
 ### `sidePanel`
 
@@ -96,7 +98,7 @@ Used to show the Evidence Finder interface in Chrome's side panel.
 
 ### `<all_urls>` host permission
 
-Used to support research pages on many domains. The extension does not load its page-reading script on every page. In scholarly-only mode, it checks the active tab URL first and only injects on recognized scholarly addresses; on an unrecognized page it does not read page content unless the user explicitly chooses **Scan this page once**. It does not use this access for advertising, tracking, or selling data.
+Used to support research pages on many domains. The extension does not load its page-reading script on every page. It first compares the active tab URL with the user's local block rules; matching pages are not read even if the user clicks Scan. In scholarly-only mode, it checks the active tab URL first and only injects on recognized scholarly addresses; on an unrecognized page it does not read page content unless the user explicitly chooses **Scan this page once**. It does not use this access for advertising, tracking, or selling data.
 
 ## Chrome Web Store Privacy Form Suggested Answers
 

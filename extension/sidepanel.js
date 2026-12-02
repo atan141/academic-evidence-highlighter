@@ -15,6 +15,14 @@ const confidenceFilter = document.querySelector("#confidenceFilter");
 const pauseButton = document.querySelector("#pauseButton");
 const scanStateEl = document.querySelector("#scanState");
 const scanMode = document.querySelector("#scanMode");
+const blockedSitesToggle = document.querySelector("#blockedSitesToggle");
+const blockedSitesPopover = document.querySelector("#blockedSitesPopover");
+const closeBlockedSites = document.querySelector("#closeBlockedSites");
+const blockedSiteInput = document.querySelector("#blockedSiteInput");
+const addBlockedSiteButton = document.querySelector("#addBlockedSiteButton");
+const blockedSitesList = document.querySelector("#blockedSitesList");
+const blockedSitesCount = document.querySelector("#blockedSitesCount");
+const blockedSitesFeedback = document.querySelector("#blockedSitesFeedback");
 const upgradeNote = document.querySelector("#upgradeNote");
 const dismissUpgradeNote = document.querySelector("#dismissUpgradeNote");
 const statusEl = document.querySelector("#status");
@@ -64,6 +72,8 @@ let queuedScrollTabId = null;
 let searchCheckInFlight = false;
 let eehPaused = false;
 let storedScanMode = "scholarly";
+let blockedSiteRules = [];
+const MAX_BLOCKED_SITE_RULES = 50;
 
 const t = (key, subs) => chrome.i18n.getMessage(key, subs);
 
@@ -109,10 +119,13 @@ init();
 
 async function init() {
   localizePanel();
-  const [saved, sessionSaved] = await Promise.all([
+  const [saved, sessionSaved, localSaved] = await Promise.all([
     chrome.storage.sync.get([...FIELD_KEYS, ...UI_PREF_KEYS, "eehPaused", "scanMode", "showV17Note"]),
-    chrome.storage.session.get("tabResearchSettings")
+    chrome.storage.session.get("tabResearchSettings"),
+    chrome.storage.local.get("blockedSiteRules")
   ]);
+  blockedSiteRules = normalizeStoredBlockedSiteRules(localSaved.blockedSiteRules);
+  renderBlockedSiteRules();
   tabResearchSettings = sessionSaved.tabResearchSettings || {};
   Object.entries(fields).forEach(([key, input]) => {
     input.value = saved[key] || "";
@@ -132,6 +145,26 @@ async function init() {
   keepPausedButton.addEventListener("click", () => pausedScanDialog.close("stay"));
   resumeAndScanButton.addEventListener("click", () => pausedScanDialog.close("resume"));
   scanMode.addEventListener("change", saveScanMode);
+  addBlockedSiteButton.addEventListener("click", addBlockedSiteRule);
+  blockedSitesToggle.addEventListener("click", () => {
+    if (blockedSitesPopover.hidden) openBlockedSitesPopover();
+    else closeBlockedSitesPopover();
+  });
+  closeBlockedSites.addEventListener("click", closeBlockedSitesPopover);
+  document.addEventListener("pointerdown", (event) => {
+    if (!blockedSitesPopover.hidden && !blockedSitesPopover.contains(event.target) && !blockedSitesToggle.contains(event.target)) {
+      closeBlockedSitesPopover();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !blockedSitesPopover.hidden) closeBlockedSitesPopover(true);
+  });
+  blockedSiteInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addBlockedSiteRule();
+    }
+  });
   dismissUpgradeNote.addEventListener("click", async () => {
     upgradeNote.hidden = true;
     await chrome.storage.sync.set({ showV17Note: false });
@@ -160,6 +193,151 @@ async function init() {
   await rememberActiveUrl();
   startSearchWatcher();
   startTabWatcher();
+}
+
+function normalizeBlockedSiteRule(value) {
+  const raw = String(value || "").trim();
+  if (!raw || /\*/.test(raw)) return "";
+  let parsed;
+  try {
+    parsed = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    return "";
+  }
+  if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password || parsed.port) return "";
+  let host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (host.startsWith("www.")) host = host.slice(4);
+  if (!host || !host.includes(".") || /[^a-z\d.-]/i.test(host)) return "";
+  let path = parsed.pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "");
+  if (path === "/") path = "";
+  return `${host}${path}`;
+}
+
+function normalizeStoredBlockedSiteRules(values) {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(values.map(normalizeBlockedSiteRule).filter(Boolean))].slice(0, MAX_BLOCKED_SITE_RULES);
+}
+
+function getBlockedSiteRuleForUrl(url, rules = blockedSiteRules) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "";
+  }
+  let host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (host.startsWith("www.")) host = host.slice(4);
+  const path = parsed.pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "");
+  return rules.find((rule) => {
+    const slashAt = rule.indexOf("/");
+    const ruleHost = slashAt < 0 ? rule : rule.slice(0, slashAt);
+    const rulePath = slashAt < 0 ? "" : rule.slice(slashAt);
+    const hostMatches = host === ruleHost || host.endsWith(`.${ruleHost}`);
+    const pathMatches = !rulePath || path === rulePath || path.startsWith(`${rulePath}/`);
+    return hostMatches && pathMatches;
+  }) || "";
+}
+
+function renderBlockedSiteRules() {
+  blockedSitesList.replaceChildren();
+  blockedSitesCount.textContent = blockedSiteRules.length
+    ? t("blocked_sites_count", String(blockedSiteRules.length))
+    : "";
+  if (!blockedSiteRules.length) {
+    const empty = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = t("blocked_sites_empty");
+    empty.append(label);
+    blockedSitesList.append(empty);
+    return;
+  }
+  [...blockedSiteRules].sort((a, b) => a.localeCompare(b)).forEach((rule) => {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = rule;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "blockedSiteRemove";
+    remove.textContent = "−";
+    remove.setAttribute("aria-label", t("blocked_sites_remove_aria", rule));
+    remove.title = t("blocked_sites_remove_aria", rule);
+    remove.addEventListener("click", () => removeBlockedSiteRule(rule));
+    item.append(label, remove);
+    blockedSitesList.append(item);
+  });
+}
+
+function openBlockedSitesPopover(focusInput = false) {
+  blockedSitesPopover.hidden = false;
+  blockedSitesToggle.setAttribute("aria-expanded", "true");
+  if (focusInput) blockedSiteInput.focus();
+}
+
+function closeBlockedSitesPopover(restoreFocus = false) {
+  blockedSitesPopover.hidden = true;
+  blockedSitesToggle.setAttribute("aria-expanded", "false");
+  if (restoreFocus) blockedSitesToggle.focus();
+}
+
+async function addBlockedSiteRule() {
+  const rule = normalizeBlockedSiteRule(blockedSiteInput.value);
+  blockedSitesFeedback.textContent = "";
+  if (!rule) {
+    blockedSitesFeedback.textContent = t("blocked_sites_invalid");
+    blockedSiteInput.focus();
+    return;
+  }
+  if (blockedSiteRules.includes(rule)) {
+    blockedSitesFeedback.textContent = t("blocked_sites_duplicate");
+    blockedSiteInput.focus();
+    return;
+  }
+  if (blockedSiteRules.length >= MAX_BLOCKED_SITE_RULES) {
+    blockedSitesFeedback.textContent = t("blocked_sites_limit");
+    return;
+  }
+  blockedSiteRules = [...blockedSiteRules, rule];
+  await chrome.storage.local.set({ blockedSiteRules });
+  blockedSiteInput.value = "";
+  renderBlockedSiteRules();
+  blockedSitesFeedback.textContent = t("blocked_sites_added");
+}
+
+async function removeBlockedSiteRule(rule) {
+  blockedSiteRules = blockedSiteRules.filter((item) => item !== rule);
+  await chrome.storage.local.set({ blockedSiteRules });
+  renderBlockedSiteRules();
+  blockedSitesFeedback.textContent = t("blocked_sites_removed");
+}
+
+async function applyBlockedSiteRulesToOpenTabs(previousRules = blockedSiteRules) {
+  const tabs = await chrome.tabs.query({});
+  const activeTab = await getActiveTab();
+  await Promise.all(tabs.filter((tab) => tab.id && getBlockedSiteRuleForUrl(tab.url || ""))
+    .map((tab) => chrome.tabs.sendMessage(tab.id, { type: "EEH_DISABLE" }).catch(() => {})));
+  if (!activeTab?.url) return;
+  const oldRule = getBlockedSiteRuleForUrl(activeTab.url, previousRules);
+  const newRule = getBlockedSiteRuleForUrl(activeTab.url);
+  if (newRule && newRule !== oldRule) showBlockedPage(activeTab, newRule);
+  else if (oldRule && !newRule) await handleActivePageChanged(activeTab);
+}
+
+function showBlockedPage(tab, rule = getBlockedSiteRuleForUrl(tab?.url || "")) {
+  if (tab?.id) chrome.tabs.sendMessage(tab.id, { type: "EEH_DISABLE" }).catch(() => {});
+  if (tab?.url) {
+    pageInfo = { title: tab.title || "", url: tab.url, isPdfLike: looksLikePdfUrl(tab.url) };
+  }
+  const message = t("blocked_page_message", rule);
+  currentResults = [];
+  currentResultContextKey = "";
+  renderResults();
+  setEmptyState(t("blocked_page_title"), message, [{
+    label: t("blocked_sites_manage"),
+    action: () => {
+      openBlockedSitesPopover(true);
+    }
+  }]);
+  setStatus(message);
 }
 
 async function saveSettings() {
@@ -227,6 +405,10 @@ function startSearchWatcher() {
     searchCheckInFlight = true;
     try {
       const tab = await getActiveTab();
+      if (getBlockedSiteRuleForUrl(tab?.url || "")) {
+        pendingPageSuggestion = "";
+        return;
+      }
       if (!tab?.id || eehPaused || !isAutomaticScanningAllowed(storedScanMode) || isUnsupportedUrl(tab.url || "")) return;
       if (storedScanMode === "scholarly" && !await isAutomaticPage(tab, storedScanMode)) {
         pendingPageSuggestion = "";
@@ -275,6 +457,7 @@ async function handleContentScroll(sender) {
   try {
     const activeTab = await getActiveTab();
     if (!activeTab?.id || activeTab.id !== sender.tab.id) return;
+    if (getBlockedSiteRuleForUrl(activeTab.url || "")) return;
     if (storedScanMode === "scholarly" && !await isAutomaticPage(activeTab, storedScanMode)) return;
     if (isUnsupportedUrl(activeTab.url || "") || looksLikeLocalPdfUrl(activeTab.url || "")) return;
     if (autoScanInFlight || scanInProgress) {
@@ -333,6 +516,17 @@ async function handleActivePageChanged(tab) {
   currentResultContextKey = "";
   pageInfo = { title: tab?.title || "", url: tab?.url || "", isPdfLike: looksLikePdfUrl(tab?.url || "") };
   renderResults();
+  if (getBlockedSiteRuleForUrl(tab.url || "")) {
+    pendingPageSuggestion = "";
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: "EEH_DISABLE" });
+    } catch {
+      // A blocked tab with no page reader needs no script injection.
+    }
+    if (generation !== activePageGeneration) return;
+    showBlockedPage(tab);
+    return;
+  }
   if (eehPaused || !isAutomaticScanningAllowed(storedScanMode)) {
     setEmptyState(
       eehPaused ? t("empty_auto_paused_title") : t("empty_manual_title"),
@@ -404,6 +598,10 @@ async function autoScanCurrentTab() {
   if (eehPaused || !isAutomaticScanningAllowed(storedScanMode) || autoScanInFlight) return;
   const activeTab = await getActiveTab();
   if (!activeTab?.id) return;
+  if (getBlockedSiteRuleForUrl(activeTab.url || "")) {
+    showBlockedPage(activeTab);
+    return;
+  }
   const autoEligible = await isAutomaticPage(activeTab, storedScanMode);
   const stillActive = await getActiveTab();
   if (stillActive?.id !== activeTab.id) return;
@@ -439,13 +637,35 @@ async function getActiveTab() {
 async function scanCurrentTab(options = {}) {
   const { auto = false } = options;
   if (auto && (eehPaused || !isAutomaticScanningAllowed(storedScanMode))) return;
+  let tab = await getActiveTab();
+  if (!tab?.id) return;
+  const blockedRule = getBlockedSiteRuleForUrl(tab.url || "");
+  if (blockedRule) {
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: "EEH_DISABLE" });
+    } catch {
+      // A blocked page is never injected just to clear it.
+    }
+    showBlockedPage(tab, blockedRule);
+    return;
+  }
   if (!auto && eehPaused) {
     const confirmed = await confirmResumeForScan();
     if (!confirmed) return;
     await setPausedState(false);
   }
-  let tab = await getActiveTab();
+  tab = await getActiveTab();
   if (!tab?.id) return;
+  const latestBlockedRule = getBlockedSiteRuleForUrl(tab.url || "");
+  if (latestBlockedRule) {
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: "EEH_DISABLE" });
+    } catch {
+      // A blocked page is never injected just to clear it.
+    }
+    showBlockedPage(tab, latestBlockedRule);
+    return;
+  }
   const scanModeAtStart = storedScanMode;
   if (auto) {
     const eligible = await isAutomaticPage(tab, scanModeAtStart);
@@ -665,6 +885,13 @@ function updatePauseUi() {
 }
 
 function handleStorageChange(changes, areaName) {
+  if (areaName === "local" && changes.blockedSiteRules) {
+    const previousRules = normalizeStoredBlockedSiteRules(changes.blockedSiteRules.oldValue);
+    blockedSiteRules = normalizeStoredBlockedSiteRules(changes.blockedSiteRules.newValue);
+    renderBlockedSiteRules();
+    applyBlockedSiteRulesToOpenTabs(previousRules);
+    return;
+  }
   if (areaName !== "sync") return;
   if (changes.eehPaused) {
     const wasPaused = eehPaused;
@@ -948,6 +1175,15 @@ function escapeRegExp(value) {
 }
 
 async function focusResult(result) {
+  if (!pageInfo.url?.startsWith("local:")) {
+    const activeTab = await getActiveTab();
+    const activeBlockedRule = getBlockedSiteRuleForUrl(activeTab?.url || "");
+    const resultBlockedRule = getBlockedSiteRuleForUrl(pageInfo.url || "");
+    if (activeBlockedRule || resultBlockedRule) {
+      showBlockedPage(activeTab || { url: pageInfo.url }, activeBlockedRule || resultBlockedRule);
+      return;
+    }
+  }
   if (pageInfo.isPdfLike || result.id?.startsWith("pdf-")) {
     if (result.pageNumber && pageInfo.url && !pageInfo.url.startsWith("local:")) {
       await jumpToPdfPage(pageInfo.url, result.pageNumber);
@@ -963,6 +1199,11 @@ async function focusResult(result) {
   const tab = await getActiveTab();
   try {
     if (!tab?.id) return;
+    const blockedRule = getBlockedSiteRuleForUrl(tab.url || "");
+    if (blockedRule) {
+      showBlockedPage(tab, blockedRule);
+      return;
+    }
     const response = await chrome.tabs.sendMessage(tab.id, {
       type: "EEH_FOCUS",
       id: result.id,
@@ -1108,6 +1349,10 @@ async function clearPageHighlightsOnly() {
 }
 
 async function sendPageMessage(tabId, type, extra = {}, expectedUrl = extra.expectedUrl || "") {
+  const pageTab = await chrome.tabs.get(tabId).catch(() => null);
+  const pageUrl = expectedUrl || pageTab?.url || "";
+  const initialBlockedRule = getBlockedSiteRuleForUrl(pageUrl);
+  if (initialBlockedRule) return { ok: true, skipped: true, blocked: true, blockedRule: initialBlockedRule };
   const isExpectedPage = async () => {
     if (!expectedUrl) return true;
     try {
@@ -1118,27 +1363,44 @@ async function sendPageMessage(tabId, type, extra = {}, expectedUrl = extra.expe
   };
   if (!await isExpectedPage()) return { ok: false, skipped: true };
   try {
-    return await chrome.tabs.sendMessage(tabId, {
+    const response = await chrome.tabs.sendMessage(tabId, {
       type,
       settings: getSettings(),
       ...extra
     });
+    const blockedRule = getBlockedSiteRuleForUrl((await chrome.tabs.get(tabId).catch(() => null))?.url || pageUrl);
+    if (blockedRule) {
+      await chrome.tabs.sendMessage(tabId, { type: "EEH_DISABLE" }).catch(() => {});
+      return { ok: true, skipped: true, blocked: true, blockedRule };
+    }
+    return response;
   } catch (error) {
     if (!await isExpectedPage()) return { ok: false, skipped: true };
+    const latestBeforeInjection = await chrome.tabs.get(tabId).catch(() => null);
+    const blockedBeforeInjection = getBlockedSiteRuleForUrl(latestBeforeInjection?.url || pageUrl);
+    if (blockedBeforeInjection) return { ok: true, skipped: true, blocked: true, blockedRule: blockedBeforeInjection };
     await injectContentScript(tabId);
     if (!await isExpectedPage()) {
       try { await chrome.tabs.sendMessage(tabId, { type: "EEH_DISABLE" }); } catch {}
       return { ok: false, skipped: true };
     }
-    return chrome.tabs.sendMessage(tabId, {
+    const response = await chrome.tabs.sendMessage(tabId, {
       type,
       settings: getSettings(),
       ...extra
     });
+    const blockedRule = getBlockedSiteRuleForUrl((await chrome.tabs.get(tabId).catch(() => null))?.url || pageUrl);
+    if (blockedRule) {
+      await chrome.tabs.sendMessage(tabId, { type: "EEH_DISABLE" }).catch(() => {});
+      return { ok: true, skipped: true, blocked: true, blockedRule };
+    }
+    return response;
   }
 }
 
 async function injectContentScript(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (getBlockedSiteRuleForUrl(tab?.url || "")) return;
   try {
     await chrome.scripting.insertCSS({ target: { tabId }, files: ["extension/content.css"] });
     await chrome.scripting.executeScript({ target: { tabId }, files: ["extension/content.js"] });
@@ -1194,6 +1456,8 @@ function isUnsupportedUrl(url) {
 }
 
 async function scanPdfUrl(url, title) {
+  const blockedRule = getBlockedSiteRuleForUrl(url);
+  if (blockedRule) throw new Error(t("blocked_page_message", blockedRule));
   setStatus(t("status_fetching_pdf"));
   const response = await fetch(url, { credentials: "include" });
   if (!response.ok) throw new Error(`PDF request failed with ${response.status}`);
